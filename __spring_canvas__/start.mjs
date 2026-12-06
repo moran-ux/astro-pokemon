@@ -7,52 +7,32 @@ function sprite(id) {
   const c = colors[Number(id) % colors.length];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><circle cx="100" cy="100" r="90" fill="${c}"/><path d="M10 100a90 90 0 0 0 180 0z" fill="#fff"/><rect x="10" y="94" width="180" height="12" fill="#222"/><circle cx="100" cy="100" r="24" fill="#fff" stroke="#222" stroke-width="8"/><text x="100" y="60" font-size="28" text-anchor="middle" fill="#fff" font-family="sans-serif">#${id}</text></svg>`;
 }
+const rewritePlugin = {
+  name: 'spring-preview-sprite-rewrite',
+  enforce: 'pre',
+  transform(code, id) {
+    const file = id.split('?')[0];
+    if (file.endsWith('.astro') && code.includes(SRC)) {
+      return { code: code.split(SRC).join(LOCAL), map: null };
+    }
+    return null;
+  },
+};
 const integration = {
   name: 'spring-preview-sprites',
   hooks: {
+    'astro:config:setup': ({ updateConfig }) => {
+      updateConfig({ vite: { plugins: [rewritePlugin] } });
+    },
     'astro:server:setup': ({ server }) => {
       server.middlewares.use((req, res, next) => {
         const url = req.url || '';
-        if (url.startsWith(LOCAL)) {
-          const m = url.slice(LOCAL.length).match(/^(\d+)\.png/);
-          if (!m) { res.statusCode = 404; res.end('unsupported'); return; }
-          res.setHeader('content-type', 'image/svg+xml');
-          res.setHeader('cache-control', 'no-store');
-          res.end(sprite(m[1]));
-          return;
-        }
-        const origWrite = res.write.bind(res);
-        const origEnd = res.end.bind(res);
-        let buf = null;
-        res.writeHead = (status, a, b) => {
-          if (typeof status === 'number') res.statusCode = status;
-          const h = a && typeof a === 'object' ? a : b && typeof b === 'object' ? b : null;
-          if (h) {
-            if (Array.isArray(h)) { for (let i = 0; i < h.length; i += 2) res.setHeader(h[i], h[i + 1]); }
-            else { for (const k of Object.keys(h)) res.setHeader(k, h[k]); }
-          }
-          if (String(res.getHeader('content-type') || '').includes('text/html')) res.removeHeader('content-length');
-          return res;
-        };
-        const isHtml = () => String(res.getHeader('content-type') || '').includes('text/html');
-        const toBuf = (c, e) => (typeof c === 'string' ? Buffer.from(c, typeof e === 'string' ? e : 'utf8') : Buffer.from(c));
-        res.write = (chunk, enc, cb) => {
-          if (buf === null && isHtml()) buf = [];
-          if (buf) { if (chunk) buf.push(toBuf(chunk, enc)); const f = [cb, enc].find((x) => typeof x === 'function'); if (f) f(); return true; }
-          return origWrite(chunk, enc, cb);
-        };
-        res.end = (chunk, enc, cb) => {
-          if (buf === null && isHtml()) buf = [];
-          if (buf) {
-            if (chunk && typeof chunk !== 'function') buf.push(toBuf(chunk, enc));
-            const out = Buffer.from(Buffer.concat(buf).toString('utf8').split(SRC).join(LOCAL));
-            res.removeHeader('content-length');
-            origWrite(out);
-            return origEnd();
-          }
-          return origEnd(chunk, enc, cb);
-        };
-        next();
+        if (!url.startsWith(LOCAL)) return next();
+        const m = url.slice(LOCAL.length).match(/^(\d+)\.png/);
+        if (!m) { res.statusCode = 404; res.end('unsupported'); return; }
+        res.setHeader('content-type', 'image/svg+xml');
+        res.setHeader('cache-control', 'no-store');
+        res.end(sprite(m[1]));
       });
     },
   },
