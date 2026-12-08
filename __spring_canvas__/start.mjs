@@ -1,40 +1,16 @@
-import { dev } from 'astro';
-const PORT = Number(process.env.PORT || 4321);
-const SRC = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/';
-const LOCAL = '/__spring_sprites/';
-const colors = ['#78c850','#f08030','#6890f0','#f8d030','#a040a0','#a8a878'];
-function sprite(id) {
-  const c = colors[Number(id) % colors.length];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><circle cx="100" cy="100" r="90" fill="${c}"/><path d="M10 100a90 90 0 0 0 180 0z" fill="#fff"/><rect x="10" y="94" width="180" height="12" fill="#222"/><circle cx="100" cy="100" r="24" fill="#fff" stroke="#222" stroke-width="8"/><text x="100" y="60" font-size="28" text-anchor="middle" fill="#fff" font-family="sans-serif">#${id}</text></svg>`;
-}
-const rewritePlugin = {
-  name: 'spring-preview-sprite-rewrite',
-  enforce: 'pre',
-  transform(code, id) {
-    const file = id.split('?')[0];
-    if (file.endsWith('.astro') && code.includes(SRC)) {
-      return { code: code.split(SRC).join(LOCAL), map: null };
-    }
-    return null;
-  },
+const names = "bulbasaur ivysaur venusaur charmander charmeleon charizard squirtle wartortle blastoise caterpie metapod butterfree weedle kakuna beedrill pidgey pidgeotto pidgeot rattata raticate spearow fearow ekans arbok pikachu raichu sandshrew sandslash nidoran-f nidorina nidoqueen nidoran-m nidorino nidoking clefairy clefable vulpix ninetales jigglypuff wigglytuff zubat golbat oddish gloom vileplume paras parasect venonat venomoth diglett dugtrio meowth persian psyduck golduck mankey primeape growlithe arcanine poliwag poliwhirl poliwrath abra kadabra alakazam machop machoke machamp bellsprout weepinbell victreebel tentacool tentacruel geodude graveler golem ponyta rapidash slowpoke slowbro magnemite magneton farfetchd doduo dodrio seel dewgong grimer muk shellder cloyster gastly haunter gengar onix drowzee hypno krabby kingler voltorb electrode exeggcute exeggutor cubone marowak hitmonlee hitmonchan lickitung koffing weezing rhyhorn rhydon chansey tangela kangaskhan horsea seadra goldeen seaking staryu starmie mr-mime scyther jynx electabuzz magmar pinsir tauros magikarp gyarados lapras ditto eevee vaporeon jolteon flareon porygon omanyte omastar kabuto kabutops aerodactyl snorlax articuno zapdos moltres dratini dragonair dragonite mewtwo mew".split(" ");
+const all = names.map((name, i) => ({ name, url: `https://pokeapi.co/api/v2/pokemon/${i + 1}/` }));
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const u = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (u.startsWith("https://pokeapi.co/api/v2/pokemon")) {
+    const url = new URL(u);
+    const limit = Number(url.searchParams.get("limit") || 20);
+    const offset = Number(url.searchParams.get("offset") || 0);
+    const body = { count: 1302, next: null, previous: null, results: all.slice(offset, offset + limit) };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  return realFetch(input, init);
 };
-const integration = {
-  name: 'spring-preview-sprites',
-  hooks: {
-    'astro:config:setup': ({ updateConfig }) => {
-      updateConfig({ vite: { plugins: [rewritePlugin] } });
-    },
-    'astro:server:setup': ({ server }) => {
-      server.middlewares.use((req, res, next) => {
-        const url = req.url || '';
-        if (!url.startsWith(LOCAL)) return next();
-        const m = url.slice(LOCAL.length).match(/^(\d+)\.png/);
-        if (!m) { res.statusCode = 404; res.end('unsupported'); return; }
-        res.setHeader('content-type', 'image/svg+xml');
-        res.setHeader('cache-control', 'no-store');
-        res.end(sprite(m[1]));
-      });
-    },
-  },
-};
-await dev({ root: process.cwd(), server: { port: PORT, host: '127.0.0.1' }, integrations: [integration] });
+process.argv = [process.argv[0], "astro", "dev", "--port", "4321", "--host", "127.0.0.1"];
+await import("../node_modules/astro/astro.js");
